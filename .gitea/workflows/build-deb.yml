@@ -5,10 +5,14 @@
 # exists, Gitea runs only the workflows in it and ignores upstream's
 # .github/workflows; GitHub ignores this folder.
 #
-# Needs a repository secret PACKAGE_TOKEN: an access token of the repository
-# owner with write permission for packages. Optional repository variable
-# REGISTRY_URL, if the runner reaches Gitea by another address than its
-# ROOT_URL.
+# Publishes to the packages of the repository's owner (here, the
+# organization). Uses the organization's registry settings, the same ones
+# its other workflows use, each as an Actions variable or secret:
+#   REGISTRY        Gitea's address, e.g. gitea.lan:3000 (http:// is assumed
+#                   when it has no scheme; unset: Gitea's ROOT_URL)
+#   REGISTRY_USER   the user the token belongs to (unset: the owner's name)
+#   REGISTRY_TOKEN  secret: that user's access token, with write permission
+#                   for packages
 #
 # A machine installs and upgrades from the registry once it has the source:
 #   sudo curl -o /etc/apt/keyrings/gitea.asc \
@@ -41,24 +45,33 @@ jobs:
       - uses: actions/checkout@v4
 
       # Fails in seconds, before the build, if the upload would be refused.
-      - name: Check the registry token
+      # Also turns REGISTRY into a URL (REGISTRY_URL) for the publish step.
+      - name: Check the registry and token
         env:
-          TOKEN: ${{ secrets.PACKAGE_TOKEN }}
-          REGISTRY: ${{ vars.REGISTRY_URL || github.server_url }}
+          REGISTRY: ${{ vars.REGISTRY || secrets.REGISTRY || github.server_url }}
+          REGISTRY_USER: ${{ vars.REGISTRY_USER || secrets.REGISTRY_USER || github.repository_owner }}
+          TOKEN: ${{ secrets.REGISTRY_TOKEN }}
           OWNER: ${{ github.repository_owner }}
         run: |
+          case "$REGISTRY" in
+            http://*|https://*) url="${REGISTRY%/}" ;;
+            *)                  url="http://${REGISTRY%/}" ;;   # gitea.lan:3000
+          esac
+          echo "REGISTRY_URL=$url" >> "$GITHUB_ENV"
           TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')    # a pasted newline breaks it
           if [ -z "$TOKEN" ]; then
-            echo "::error::Secret PACKAGE_TOKEN is empty in this run. In Gitea, add it under Settings > Actions > Secrets of this repository, or of its owner '$OWNER'."
+            echo "::error::Secret REGISTRY_TOKEN is empty in this run. In Gitea, add it under Settings > Actions > Secrets of the organization '$OWNER' or of this repository."
             exit 1
           fi
-          status=$(curl -sS -o /dev/null -w '%{http_code}' --user "$OWNER:$TOKEN" \
-            "$REGISTRY/api/packages/$OWNER/debian/repository.key") || true
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --user "$REGISTRY_USER:$TOKEN" \
+            "$url/api/packages/$OWNER/debian/repository.key") || true
           case "$status" in
-            200) echo "Gitea at $REGISTRY accepts PACKAGE_TOKEN" ;;
-            401) echo "::error::Gitea at $REGISTRY doesn't recognize PACKAGE_TOKEN (wrong, deleted or mistyped token). Create a new token and paste it into the secret again."
+            200) echo "Gitea at $url accepts REGISTRY_TOKEN; publishing to the packages of $OWNER" ;;
+            401) echo "::error::Gitea at $url doesn't recognize REGISTRY_TOKEN (wrong, deleted or mistyped token). Create a new token and paste it into the secret again."
                  exit 1 ;;
-            *)   echo "::error::Couldn't check PACKAGE_TOKEN: $REGISTRY answered HTTP $status. If the runner reaches Gitea at another address, set the variable REGISTRY_URL."
+            000) echo "::error::Couldn't reach Gitea at $url. Check REGISTRY, the address the runner reaches Gitea at."
+                 exit 1 ;;
+            *)   echo "::error::Couldn't check REGISTRY_TOKEN: $url answered HTTP $status. Check REGISTRY, the address the runner reaches Gitea at."
                  exit 1 ;;
           esac
 
@@ -96,12 +109,12 @@ jobs:
 
       - name: Publish to the Debian registry
         env:
-          TOKEN: ${{ secrets.PACKAGE_TOKEN }}
-          REGISTRY: ${{ vars.REGISTRY_URL || github.server_url }}
+          REGISTRY_USER: ${{ vars.REGISTRY_USER || secrets.REGISTRY_USER || github.repository_owner }}
+          TOKEN: ${{ secrets.REGISTRY_TOKEN }}
           OWNER: ${{ github.repository_owner }}
         run: |
           TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
           deb=$(ls debian/*.deb)
-          curl -sS --fail-with-body --user "$OWNER:$TOKEN" --upload-file "$deb" \
-            "$REGISTRY/api/packages/$OWNER/debian/pool/$DEB_DISTRIBUTION/$DEB_COMPONENT/upload"
-          echo "Published $(basename "$deb") to $REGISTRY/$OWNER/-/packages"
+          curl -sS --fail-with-body --user "$REGISTRY_USER:$TOKEN" --upload-file "$deb" \
+            "$REGISTRY_URL/api/packages/$OWNER/debian/pool/$DEB_DISTRIBUTION/$DEB_COMPONENT/upload"
+          echo "Published $(basename "$deb") to $REGISTRY_URL/$OWNER/-/packages"
