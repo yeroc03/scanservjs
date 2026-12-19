@@ -9,6 +9,12 @@ describe('FileInfo', () => {
     assert.strictEqual(file.toText().indexOf('scanservjs-api is a REST based API') > 0, true);
   });
 
+  it('Viewable files', () => {
+    assert.strictEqual(FileInfo.create('./test/resource/logo.png').isViewable, true);
+    assert.strictEqual(FileInfo.create('./test/resource/scanimage-a1.txt').isViewable, false);
+    assert.strictEqual(FileInfo.create('./test/resource').isViewable, false);
+  });
+
   it('Security', () => {
     assert.throws(
       () => FileInfo.unsafe('', '../package.json'),

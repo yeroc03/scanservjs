@@ -2,6 +2,10 @@ const fs = require('fs');
 const mv = require('mv');
 const path = require('path');
 
+// Files a browser can show by itself (its PDF viewer, or as an image). Only
+// these are ever sent for viewing in the browser rather than as a download.
+const VIEWABLE_EXTENSIONS = ['.jpeg', '.jpg', '.pdf', '.png'];
+
 /**
  * @param {number} size
  * @returns {string}
@@ -80,6 +84,8 @@ module.exports = class FileInfo {
       this.size = stat.size;
       this.sizeString = sizeString(this.size);
       this.isDirectory = stat.isDirectory();
+      this.isViewable = !this.isDirectory
+        && VIEWABLE_EXTENSIONS.includes(this.extension.toLowerCase());
       if (this.isDirectory && this.fullname.endsWith('/')) {
         this.fullname = this.fullname.substr(0, this.fullname.length - 1);
       }

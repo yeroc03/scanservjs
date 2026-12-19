@@ -103,7 +103,12 @@ const EndpointSpecs = [
     callback: async (req, res) => {
       const name = req.params[0];
       const file = FileInfo.unsafe(config.outputDirectory, name);
-      res.download(file.fullname);
+      if (req.query.view === 'true' && file.isViewable) {
+        // Show it in the browser (PDF viewer or image) instead of downloading
+        res.sendFile(path.resolve(file.fullname), { headers: { 'Content-Disposition': 'inline' } });
+      } else {
+        res.download(file.fullname);
+      }
     }
   },
   {
