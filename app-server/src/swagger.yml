@@ -74,6 +74,8 @@ paths:
       summary: Gets a file as a blob
       description: |
         Gets a specified file and returns binary data as an attachment download.
+        With view=true, a file the browser can show itself (PDF, JPEG or PNG;
+        see isViewable) is sent for viewing in the browser instead.
       tags:
         - Files
       parameters:
@@ -83,6 +85,12 @@ paths:
           required: true
           schema:
             type: string
+        - name: view
+          in: query
+          description: Set to true to view a PDF, JPEG or PNG in the browser instead of downloading it
+          required: false
+          schema:
+            type: boolean
       produces:
         - application/pdf
         - image/png
@@ -517,6 +525,10 @@ definitions:
       "isDirectory":
         type: boolean
         example: false,
+      "isViewable":
+        type: boolean
+        description: true for a PDF, JPEG or PNG, which a browser can show itself
+        example: true,
       "name":
         type: string
         example: "scan_2022-11-15 21.14.29.pdf"

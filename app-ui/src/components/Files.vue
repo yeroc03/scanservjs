@@ -60,6 +60,10 @@
         :max-height="thumbnails.size" :max-width="thumbnails.size"
         :contain="true" />
     </template>
+    <template #[`item.name`]="{ item }">
+      <a v-if="item.isViewable" class="text-primary" :href="viewUrl(item)" target="_blank" rel="noopener">{{ item.name }}</a>
+      <span v-else>{{ item.name }}</span>
+    </template>
     <template #[`item.lastModified`]="{ item }">
       {{ $d(new Date(item.lastModified), 'long') }}
     </template>
@@ -293,6 +297,10 @@ export default {
 
     open(file) {
       window.location.href = `api/v1/files/${file.name}`;
+    },
+
+    viewUrl(file) {
+      return `api/v1/files/${encodeURIComponent(file.name)}?view=true`;
     },
 
     selectToggle(value) {
