@@ -40,6 +40,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Fails in seconds, before the build, if the upload would be refused.
+      - name: Check the registry token
+        env:
+          TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+          REGISTRY: ${{ vars.REGISTRY_URL || github.server_url }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')    # a pasted newline breaks it
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Secret PACKAGE_TOKEN is empty in this run. In Gitea, add it under Settings > Actions > Secrets of this repository, or of its owner '$OWNER'."
+            exit 1
+          fi
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --user "$OWNER:$TOKEN" \
+            "$REGISTRY/api/packages/$OWNER/debian/repository.key") || true
+          case "$status" in
+            200) echo "Gitea at $REGISTRY accepts PACKAGE_TOKEN" ;;
+            401) echo "::error::Gitea at $REGISTRY doesn't recognize PACKAGE_TOKEN (wrong, deleted or mistyped token). Create a new token and paste it into the secret again."
+                 exit 1 ;;
+            *)   echo "::error::Couldn't check PACKAGE_TOKEN: $REGISTRY answered HTTP $status. If the runner reaches Gitea at another address, set the variable REGISTRY_URL."
+                 exit 1 ;;
+          esac
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -78,7 +100,8 @@ jobs:
           REGISTRY: ${{ vars.REGISTRY_URL || github.server_url }}
           OWNER: ${{ github.repository_owner }}
         run: |
+          TOKEN=$(printf '%s' "$TOKEN" | tr -d '[:space:]')
           deb=$(ls debian/*.deb)
-          curl --fail-with-body --user "$OWNER:$TOKEN" --upload-file "$deb" \
+          curl -sS --fail-with-body --user "$OWNER:$TOKEN" --upload-file "$deb" \
             "$REGISTRY/api/packages/$OWNER/debian/pool/$DEB_DISTRIBUTION/$DEB_COMPONENT/upload"
           echo "Published $(basename "$deb") to $REGISTRY/$OWNER/-/packages"
