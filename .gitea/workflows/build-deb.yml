@@ -1,0 +1,84 @@
+# Build scanservjs into a .deb and publish it to this Gitea's Debian package
+# registry, whenever a version tag such as v3.3.0-yeroc.1 is pushed.
+#
+# This is for Gitea Actions only. Because this folder (.gitea/workflows)
+# exists, Gitea runs only the workflows in it and ignores upstream's
+# .github/workflows; GitHub ignores this folder.
+#
+# Needs a repository secret PACKAGE_TOKEN: an access token of the repository
+# owner with write permission for packages. Optional repository variable
+# REGISTRY_URL, if the runner reaches Gitea by another address than its
+# ROOT_URL.
+#
+# A machine installs and upgrades from the registry once it has the source:
+#   sudo curl -o /etc/apt/keyrings/gitea.asc \
+#     https://GITEA/api/packages/OWNER/debian/repository.key
+#   echo "deb [signed-by=/etc/apt/keyrings/gitea.asc] \
+#     https://GITEA/api/packages/OWNER/debian homelab main" \
+#     | sudo tee /etc/apt/sources.list.d/gitea.list
+#   sudo apt update && sudo apt install scanservjs
+
+name: Build and publish .deb
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version to build, e.g. 3.3.0-yeroc.2'
+        required: true
+
+env:
+  DEB_DISTRIBUTION: homelab     # the apt source line is: deb ... <distribution> <component>
+  DEB_COMPONENT: main
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set the package version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          version="$REQUESTED_VERSION"
+          if [ -z "$version" ]; then
+            version="${GITHUB_REF_NAME#v}"          # tag v3.3.0-yeroc.1 -> 3.3.0-yeroc.1
+          fi
+          npm version --no-git-tag-version --allow-same-version "$version"
+          echo "Building scanservjs $version"
+
+      - name: Install dependencies
+        run: |
+          npm clean-install
+          npm clean-install --prefix app-server
+          npm clean-install --prefix app-ui
+
+      - name: Lint and test
+        run: |
+          npm run lint
+          npm test
+
+      - name: Build the .deb
+        run: |
+          npm run build
+          ./makedeb.sh
+          ls -l debian/*.deb
+
+      - name: Publish to the Debian registry
+        env:
+          TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+          REGISTRY: ${{ vars.REGISTRY_URL || github.server_url }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          deb=$(ls debian/*.deb)
+          curl --fail-with-body --user "$OWNER:$TOKEN" --upload-file "$deb" \
+            "$REGISTRY/api/packages/$OWNER/debian/pool/$DEB_DISTRIBUTION/$DEB_COMPONENT/upload"
+          echo "Published $(basename "$deb") to $REGISTRY/$OWNER/-/packages"
